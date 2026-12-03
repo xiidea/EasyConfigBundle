@@ -27,6 +27,9 @@ class ConfigManagerAuthorizationTest extends TestCase
         yield 'user edits own preferences' => ['alice.dashboard', ['ROLE_USER'], true];
     }
 
+    /**
+     * @dataProvider editCases
+     */
     #[DataProvider('editCases')]
     public function testCanEdit(string $key, array $roles, bool $expected): void
     {
@@ -64,6 +67,9 @@ class ConfigManagerAuthorizationTest extends TestCase
         yield 'longer username sharing a prefix' => ['alice2.dashboard'];
     }
 
+    /**
+     * @dataProvider foreignUserKeys
+     */
     #[DataProvider('foreignUserKeys')]
     public function testSaveUserGroupDataOnlyWritesOwnKeys(string $key): void
     {
