@@ -44,9 +44,12 @@ class ConfigurationController extends AbstractController
      */
     public function form(string $key, ConfigManager $manager, FormFactoryInterface $formFactory): Response
     {
+        $this->denyUnlessGroupExists($key, $manager);
+
         $configurationGroup = $manager->getConfigurationGroup($key);
         $configurationGroupData = $manager->getConfigurationsByGroupKey($key);
-        $form = $configurationGroup->getForm($formFactory, $configurationGroupData);
+        $isEditable = $manager->canEdit($key);
+        $form = $configurationGroup->getForm($formFactory, $configurationGroupData, ConfigManager::formOptions($isEditable));
 
         return $this->render('@XiideaEasyConfig/index.html.twig', [
             'contentHead' => $configurationGroup->getLabel(),
@@ -55,7 +58,7 @@ class ConfigurationController extends AbstractController
                     'key' => $key,
                     'label' => $configurationGroup->getLabel(),
                     'form' => $form->createView(),
-                    'isEditable' => $this->isGranted($configurationGroup->getAuthorSecurityLevels()),
+                    'isEditable' => $isEditable,
                 ],
             ],
         ]);
@@ -68,6 +71,12 @@ class ConfigurationController extends AbstractController
      */
     public function save($key, Request $request, ConfigManager $manager): JsonResponse
     {
+        $this->denyUnlessGroupExists($key, $manager);
+
+        if (!$manager->canEdit($key)) {
+            throw $this->createAccessDeniedException(sprintf('Not allowed to edit configuration group "%s".', $key));
+        }
+
         $form = $manager->getConfigurationGroupForm($key);
         $form->handleRequest($request);
 
@@ -92,9 +101,12 @@ class ConfigurationController extends AbstractController
     public function userForm(string $key, ConfigManager $manager, FormFactoryInterface $formFactory): Response
     {
         $usernameKey = $manager->concatUsernameWithKey($key);
+        $this->denyUnlessGroupExists($usernameKey, $manager);
+
         $configurationGroup = $manager->getConfigurationGroup($usernameKey);
         $configurationGroupData = $manager->getUserConfigurationValuesByGroupKey($key);
-        $form = $configurationGroup->getForm($formFactory, $configurationGroupData);
+        $isEditable = $manager->canEdit($usernameKey);
+        $form = $configurationGroup->getForm($formFactory, $configurationGroupData, ConfigManager::formOptions($isEditable));
 
         return $this->render('@XiideaEasyConfig/user.html.twig', [
             'contentHead' => $configurationGroup->getLabel(),
@@ -103,7 +115,7 @@ class ConfigurationController extends AbstractController
                     'key' => $usernameKey,
                     'label' => $configurationGroup->getLabel(),
                     'form' => $form->createView(),
-                    'isEditable' => $this->isGranted($configurationGroup->getAuthorSecurityLevels()),
+                    'isEditable' => $isEditable,
                 ],
             ],
         ]);
@@ -116,6 +128,17 @@ class ConfigurationController extends AbstractController
      */
     public function saveUserConfig($key, Request $request, ConfigManager $manager): JsonResponse
     {
+        // Only the user's own "<username>.<group>" keys: a global group must not be writable here.
+        if (!$manager->isOwnUserKey($key)) {
+            throw $this->createNotFoundException(sprintf('Configuration group "%s" not found.', $key));
+        }
+
+        $this->denyUnlessGroupExists($key, $manager);
+
+        if (!$manager->canEdit($key)) {
+            throw $this->createAccessDeniedException(sprintf('Not allowed to edit configuration group "%s".', $key));
+        }
+
         $form = $manager->getConfigurationGroupForm($key);
         $form->handleRequest($request);
 
@@ -138,5 +161,12 @@ class ConfigurationController extends AbstractController
         $result = $manager->getValueByKey($request->get('is_global'), $request->get('key'));
 
         return new JsonResponse($result);
+    }
+
+    private function denyUnlessGroupExists($key, ConfigManager $manager): void
+    {
+        if (!$manager->hasConfigurationGroup($key)) {
+            throw $this->createNotFoundException(sprintf('Configuration group "%s" not found.', $key));
+        }
     }
 }

@@ -79,6 +79,12 @@ _Note: You may change the prefix as your wish_
 * Index route `(prefix/)` : List of all forms
 * Form group route `(prefix/group_key)` : Form of specific group key
 
+**Who can change a group:**
+`getAuthorSecurityLevels()` of the form group is enforced on every save, not only used to hide the Save button.
+* Saving (`prefix/save/{key}`, `ConfigManager::saveGroupData()`) requires that role, otherwise access is denied (403). A group that returns `null` is read-only.
+* User preferences (`prefix/user/save/{key}`, `ConfigManager::saveUserGroupData()`) can only be saved under the current user's own `<username>.<group>` keys, and also require the group's author role.
+* An unknown group key returns 404, and a group the user cannot edit is rendered with a disabled form. Pass the `$options` argument of `getForm()` on to the form builder so the `disabled` option reaches your form.
+
 ### 7. Overriding default EasyConfigBundle templates (optional)
 Template overriding is not important to use **EasyConfigBundle** bundle but if you want to keep UI as similar as your application you can override the template, to do so follow the [instructions](https://github.com/xiidea/EasyConfigBundle/blob/main/Resources/doc/overriding_templates.md) 
 
