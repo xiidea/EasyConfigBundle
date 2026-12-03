@@ -1,0 +1,21 @@
+# The default Scrutinizer image ships OpenSSL 1.0.1, which cannot build PHP >= 8.1.
+build:
+    image: default-jammy
+    environment:
+        php:
+            version: '8.3'
+    nodes:
+        analysis:
+            tests:
+                override:
+                    - php-scrutinizer-run
+        tests:
+            tests:
+                override:
+                    - ./vendor/bin/phpunit Tests
+
+filter:
+    excluded_paths:
+        - 'Tests/*'
+    dependency_paths:
+        - 'vendor/'

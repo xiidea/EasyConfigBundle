@@ -8,6 +8,7 @@ use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Xiidea\EasyConfigBundle\Model\BaseConfig;
 use Xiidea\EasyConfigBundle\Services\FormGroup\ConfigGroupInterface;
 use Xiidea\EasyConfigBundle\Services\Repository\ConfigRepositoryInterface;
@@ -53,11 +54,12 @@ class ConfigManager
         $return = [];
 
         foreach ($this->groups as $groupKey => $policyGroup) {
+            $isEditable = $this->canEdit($groupKey);
             $return[] = [
                 'key' => $groupKey,
                 'label' => $policyGroup->getLabel(),
-                'form' => $this->createFormView($policyGroup, $groupKey),
-                'isEditable' => $this->checker->isGranted($policyGroup->getAuthorSecurityLevels()),
+                'form' => $this->createFormView($policyGroup, $groupKey, $isEditable),
+                'isEditable' => $isEditable,
             ];
         }
 
@@ -114,11 +116,50 @@ class ConfigManager
      * @param $policyGroup
      * @param $groupKey
      */
-    protected function createFormView(ConfigGroupInterface $policyGroup, $groupKey): FormView
+    protected function createFormView(ConfigGroupInterface $policyGroup, $groupKey, bool $isEditable = true): FormView
     {
         return $policyGroup
-            ->getForm($this->formFactory, $this->getConfigurationsByGroupKey($groupKey))
+            ->getForm($this->formFactory, $this->getConfigurationsByGroupKey($groupKey), self::formOptions($isEditable))
             ->createView();
+    }
+
+    /**
+     * Options for a group form: a group the user may not edit is rendered disabled (read-only).
+     */
+    public static function formOptions(bool $isEditable): array
+    {
+        return $isEditable ? [] : ['disabled' => true];
+    }
+
+    public function hasConfigurationGroup($key): bool
+    {
+        return is_string($key) && isset($this->groups[$key]);
+    }
+
+    /**
+     * Whether the current user may change the values of a group: the group must exist and declare an
+     * author security level (getAuthorSecurityLevels()) that the user is granted. A group without one
+     * is read-only.
+     */
+    public function canEdit($key): bool
+    {
+        if (!$this->hasConfigurationGroup($key)) {
+            return false;
+        }
+
+        $authorLevel = $this->groups[$key]->getAuthorSecurityLevels();
+
+        return $authorLevel !== null && $authorLevel !== '' && $this->checker->isGranted($authorLevel);
+    }
+
+    /**
+     * Whether $key is a per-user group key ("<username>.<group>") of the current user.
+     */
+    public function isOwnUserKey($key): bool
+    {
+        $username = $this->getUsername();
+
+        return is_string($key) && $username !== null && $username !== '' && str_starts_with($key, $username.'.');
     }
 
     public function getConfigurationsByGroupKey($group): array
@@ -154,8 +195,13 @@ class ConfigManager
         return null;
     }
 
+    /**
+     * @throws AccessDeniedException when the current user may not edit the group
+     */
     public function saveGroupData($key, FormInterface $form)
     {
+        $this->denyAccessUnlessCanEdit($key);
+
         $types = [];
 
         foreach ($form->all() as $item) {
@@ -165,8 +211,20 @@ class ConfigManager
         $this->repository->saveMultiple($key, $form->getData(), $types);
     }
 
+    /**
+     * Saves the current user's own values: $key must be one of the user's "<username>.<group>" keys,
+     * so a global group (e.g. "app") can never be written through this method.
+     *
+     * @throws AccessDeniedException when the key is not the current user's or the group is not editable
+     */
     public function saveUserGroupData($key, FormInterface $form)
     {
+        if (!$this->isOwnUserKey($key)) {
+            throw new AccessDeniedException(sprintf('Configuration group "%s" does not belong to the current user.', (string) $key));
+        }
+
+        $this->denyAccessUnlessCanEdit($key);
+
         $types = [];
 
         foreach ($form->all() as $item) {
@@ -258,6 +316,13 @@ class ConfigManager
         }
 
         return $result;
+    }
+
+    private function denyAccessUnlessCanEdit($key): void
+    {
+        if (!$this->canEdit($key)) {
+            throw new AccessDeniedException(sprintf('Not allowed to edit configuration group "%s".', (string) $key));
+        }
     }
 
     private function getUsername(): ?string
